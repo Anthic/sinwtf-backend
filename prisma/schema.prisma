@@ -1,0 +1,402 @@
+// datasource and generator setup
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum UserRole {
+  ADMIN
+  CLEANER
+  OWNER
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  DELETED
+}
+
+enum ServiceCategory {
+  HOME_CLEAN
+  HOME_PAINTING
+  DETAILING_SERVICE
+  WINDOW_SERVICE
+  COMMERCIAL_SERVICE
+  HANDYMAN_GENERAL_WORK
+  LAWN_MOWING
+  SNOW_REMOVAL
+}
+
+
+enum CallStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  CANCELLED
+  MISSED
+  ENDED
+}
+
+
+enum MessageStatus {
+  SENT
+  DELIVERED
+  READ
+}
+
+enum OfferStatus {
+  PENDING
+  ACCEPTED
+  COMPLETED
+  CANCEL_REQUESTED
+  CANCELLED
+}
+enum PaymentStatus {
+  PENDING
+  COMPLETED
+  REFUNDED
+}
+
+enum SupportStatus {
+  PENDING
+  RESOLVED
+  REJECTED
+}
+
+
+enum MessageType {
+  TEXT
+  START_JOB
+  COMPLETE_JOB
+  CANCEL_JOB
+}
+
+enum RefundStatus {
+  PENDING
+  REJECTED
+  REFUNDED
+  PARTIAL_REFUNDED
+}
+
+model User {
+  id String @id @default(cuid())
+
+  firstName        String?
+  lastName         String?
+  email            String     @unique
+  role             UserRole
+  phoneNumber      String?
+  dateOfBirth      String?
+  password         String?
+  profileImage     String?
+  profileCompleted Boolean    @default(false)
+  status           UserStatus @default(ACTIVE)
+  adminApproped    Boolean    @default(false)
+  fcmToken         String?
+  isOnline         Boolean    @default(false)
+  lastSeen         DateTime?
+  allowNotification Boolean @default(true)
+
+  otp              String?
+  otpExpiresAt     DateTime?
+  isVerified       Boolean   @default(false)
+
+  stripeAccountId        String?
+  stripePayoutsEnabled   Boolean? @default(false)
+  stripeDetailsSubmitted Boolean? @default(false)
+  provider               String?
+
+  accessToken      String?
+  refreshToken     String?
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  owners                 Owner[]
+  cleaners               Cleaner[]
+
+  // For chats
+  user1Chats          Chat[]   @relation("User1Chats")
+  user2Chats          Chat[]   @relation("User2Chats")
+
+  // Message  
+  senderMessages   Message[] @relation("senderMessages")
+  receiverMessages Message[] @relation("receiverMessages")
+
+  // Offer
+  sendeOffer        Offer[] @relation("sendeOffer")
+  receiverOffer     Offer[] @relation("receiverOffer")
+
+  // RATING RELATIONS
+  ratingsGiven     Rating[]    @relation("ownerRatings")   
+  ratingsReceived  Rating[]    @relation("cleanerRatings")
+
+  // CALL RELATIONS
+  senderCalls      Call[]      @relation("senderCalls")
+  receiverCalls    Call[]      @relation("receiverCalls")
+
+  // Owner Offer Payment
+  paymentSender    OwnerPayment[] @relation("paymentSender")
+  paymentReceiver  OwnerPayment[] @relation("paymentReceiver")
+
+
+  // Cleaner Offer Payment
+  cleanerPayment   CleanerPayment[]
+
+  // Support
+  support           Support[]
+  refundRequests    RefundRequest[]
+
+  @@map("users")
+}
+
+model Owner {
+  id          String    @id @default(cuid())
+  userId      String    @unique
+  loacation   String?
+  companyName String?
+  latitude    String?
+  longitude   String?
+  wallet      Float     @default(0)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("owners")
+}
+
+model Cleaner {
+  id                  String @id @default(cuid())
+  userId              String    @unique
+  loacation           String?
+  serviceCategory     ServiceCategory?
+  businessName        String?
+  businessDescription String?
+  businessLocation    String?
+  govtId              String?
+  license             String?
+  rate                Float @default(0)
+  businessImages      String[]
+  latitude            String?
+  longitude           String?
+  wallet              Float @default(0)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("cleaners")
+}
+
+
+model Chat {
+  id          String   @id @default(cuid())
+  
+  user1Id     String
+  user2Id     String
+
+  user1       User     @relation("User1Chats", fields: [user1Id], references: [id], onDelete: Cascade)
+  user2       User     @relation("User2Chats", fields: [user2Id], references: [id], onDelete: Cascade)
+
+  messages    Message[]
+  calls       Call[]
+  offers      Offer[]
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Enforce ONE chat per user pair
+  @@unique([user1Id, user2Id])
+
+  @@map("chats")
+}
+
+
+model Message {
+  id            String         @id @default(uuid())
+  chatId        String
+  senderId      String
+  receiverId    String
+  message       String?
+  messageType   MessageType    @default(TEXT)
+  messageStatus MessageStatus  @default(SENT)
+
+  // File metadata
+  fileUrls      String[]       // list of uploaded files
+
+  chat          Chat           @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  sender        User           @relation("senderMessages", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver      User           @relation("receiverMessages", fields: [receiverId], references: [id], onDelete: Cascade)
+
+  createdAt     DateTime       @default(now())
+
+  @@map("messages")
+}
+
+model Call {
+  id        String      @id @default(uuid())
+  chatId    String
+  senderId  String
+  receiverId String
+  status    CallStatus  @default(PENDING)
+  startTime DateTime
+  endTime   DateTime?
+
+  sender    User        @relation("senderCalls", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver  User        @relation("receiverCalls", fields: [receiverId], references: [id], onDelete: Cascade)
+
+  chat      Chat        @relation(fields: [chatId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime    @default(now())
+
+  @@map("calls")
+}
+
+model Offer {
+  id                String       @id @default(cuid())
+  chatId            String
+  senderId          String
+  receiverId        String
+  title             String
+  description       String
+  price             Float
+
+  scheduledDate     String
+  scheduledTime     String
+  estimatedArrival  String
+  estimatedWorkTime String
+  location          String
+
+  beforeWorkPhoto  String[]
+  afterWorkPhoto   String[]
+  workStarted      Boolean         @default(false)
+  workFinished     Boolean         @default(false)
+
+  offerStatus      OfferStatus     @default(PENDING)
+  paymentStatus    PaymentStatus   @default(PENDING)
+  isRead           Boolean         @default(false)
+  
+
+  chat              Chat          @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  sender            User          @relation("sendeOffer", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver          User          @relation("receiverOffer", fields: [receiverId], references: [id], onDelete: Cascade)
+
+
+  rating            Rating[]
+  ownerPayment      OwnerPayment[]
+  refundRequest     RefundRequest[]
+
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  @@map("offers")
+}
+
+
+model Rating {
+  id        String    @id @default(cuid())
+  
+  offerId   String 
+  ownerId   String
+  cleanerId String
+  
+  rating    Float     @default(0)
+  message   String
+
+  offer     Offer     @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  owner     User      @relation("ownerRatings",fields: [ownerId], references: [id], onDelete: Cascade)
+  cleaner   User      @relation("cleanerRatings",fields: [cleanerId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@unique([offerId, ownerId, cleanerId], name: "unique_offer_owner_cleaner")
+
+
+  @@map("ratings")
+}
+
+
+model Banner{
+   id        String    @id @default(cuid())
+
+   images   String[]
+
+   createdAt DateTime  @default(now())
+   updatedAt DateTime  @updatedAt
+
+  @@map("banner")
+}
+
+
+model OwnerPayment {
+  id            String    @id @default(cuid())
+  offerId       String    @unique
+  senderId      String
+  receiverId    String
+  price         Float
+
+  sender        User          @relation("paymentSender", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver      User          @relation("paymentReceiver", fields: [receiverId], references: [id], onDelete: Cascade)
+  offer         Offer         @relation(fields: [offerId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+
+  @@map("ownerPayments")
+}
+
+
+model CleanerPayment {
+  id            String    @id @default(cuid())
+  userId        String
+  price         Float
+  transferId    String
+  
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+
+  @@map("clenerPayments")
+}
+
+
+model Support{
+  id                String    @id @default(cuid())
+  userId            String
+  query             String
+  supportStatus     SupportStatus @default(PENDING)
+
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@map("supports")
+}
+
+model RefundRequest{
+  id                String    @id @default(cuid())
+  requestedById     String    
+  offerId           String    
+  ownerAmount       Float     @default(0)
+  cleanerAmount     Float     @default(0)
+  ownerStatus       RefundStatus @default(PENDING)
+  cleanerStatus     RefundStatus @default(PENDING)
+
+  offer             Offer         @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  user              User          @relation(fields: [requestedById], references: [id], onDelete: Cascade)
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+
+  @@unique([requestedById, offerId])
+  @@map("refundRequest")
+}
+
+
